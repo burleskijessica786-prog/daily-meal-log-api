@@ -1,21 +1,25 @@
 
 from flask import Flask
+from flask_jwt_extended import JWTManager
+
 
 def create_app(config_name):
     app = Flask(__name__)
 
-    # Select and apply the configuration
     from .config import config_by_name
     app.config.from_object(config_by_name[config_name])
 
-    # Initialize database and migrations
     from .extensions import db, migrate
     db.init_app(app)
     migrate.init_app(app, db)
 
+    # Initialize JWT authentication
+    JWTManager(app)
+
+    # Register database models
     from . import models
 
-    # Register the main blueprint
+    # Register blueprints
     from .main import main_bp
     app.register_blueprint(main_bp)
 

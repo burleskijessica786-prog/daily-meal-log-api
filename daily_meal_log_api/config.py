@@ -1,10 +1,10 @@
 
 import os
 
-
 class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    JWT_SECRET = os.environ.get("JWT_SECRET")
+    JWT_SECRET_KEY = os.environ["JWT_SECRET"]
+
 
 
 class DevelopmentConfig(Config):

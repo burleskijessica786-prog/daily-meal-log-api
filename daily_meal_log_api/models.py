@@ -10,10 +10,17 @@ class User(db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
 
-    # One user can have many meal logs
+    # Role-based access control
+    role = db.Column(
+        db.String(20),
+        nullable=False,
+        default="user"
+    )
+
+    # One user can have multiple meal logs
     meal_logs = db.relationship(
         "MealLog",
-        backref="user",
+        back_populates="user",
         lazy=True
     )
 
@@ -27,6 +34,12 @@ class MealLog(db.Model):
         db.Integer,
         db.ForeignKey("users.id"),
         nullable=False
+    )
+
+    # Each meal log belongs to one user
+    user = db.relationship(
+        "User",
+        back_populates="meal_logs"
     )
 
     description = db.Column(db.String(255), nullable=False)

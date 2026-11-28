@@ -10,4 +10,4 @@ app = create_app("dev")
 
 # Temporary checks (never print the actual secret)
 print("DB URI:", app.config["SQLALCHEMY_DATABASE_URI"])
-print("JWT secret set:", bool(app.config.get("JWT_SECRET")))
+print("JWT secret set:", bool(app.config.get("JWT_SECRET_KEY")))

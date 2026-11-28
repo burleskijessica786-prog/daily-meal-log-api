@@ -1,149 +1,116 @@
 
 from datetime import datetime
-
 from flask import Blueprint, request, jsonify, g
-
 from .extensions import db
-from .models import MealLog, User
+from .models import MealLog
 from .auth_decorators import require_auth
-
 
 meals_bp = Blueprint("meals", __name__)
 
 
-# --------------------------------
-# CREATE A MEAL LOG
-# --------------------------------
+# Reusable validation error response
+def validation_error(fields):
+    return jsonify({
+        "error": {
+            "type": "validation_error",
+            "message": "There were problems with your input",
+            "fields": fields
+        }
+    }), 400
+
+
+# Reusable not found error response
+def not_found_error():
+    return jsonify({
+        "error": {
+            "type": "not_found",
+            "message": "Meal log not found"
+        }
+    }), 404
+
+
+# CREATE a meal log
 @meals_bp.route("/meal-logs", methods=["POST"])
 @require_auth
 def create_meal_log():
-    # Get the authenticated user ID from the custom decorator
-    user_id = g.user_id
-
-    # Confirm the user still exists
-    user = db.session.get(User, user_id)
-
-    if user is None:
-        return jsonify({
-            "error": "Invalid token"
-        }), 401
-
-    # Read the incoming JSON
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
-        return jsonify({
-            "error": "A valid JSON object is required"
-        }), 400
+        return validation_error({
+            "body": "A valid JSON object is required"
+        })
 
-    # Validate description
-    description = data.get("description")
+    errors = {}
 
-    if (
-        not isinstance(description, str)
-        or not description.strip()
-        or len(description.strip()) > 255
-    ):
-        return jsonify({
-            "error": "Description is required and must be 255 characters or fewer"
-        }), 400
+    required_fields = ["description", "meal_time", "meal_type"]
 
-    description = description.strip()
+    for field in required_fields:
+        if field not in data or not data[field]:
+            errors[field] = f"{field} is required"
 
-    # Validate meal type
-    meal_type = data.get("meal_type")
-    allowed_types = {"breakfast", "lunch", "dinner", "snack"}
+    if "description" in data:
+        if not isinstance(data["description"], str) or not data["description"].strip():
+            errors["description"] = "description must be a non-empty string"
 
-    if (
-        not isinstance(meal_type, str)
-        or meal_type.strip().lower() not in allowed_types
-    ):
-        return jsonify({
-            "error": "Meal type must be breakfast, lunch, dinner, or snack"
-        }), 400
+    if "meal_type" in data:
+        if not isinstance(data["meal_type"], str) or not data["meal_type"].strip():
+            errors["meal_type"] = "meal_type must be a non-empty string"
 
-    meal_type = meal_type.strip().lower()
+    meal_time = None
 
-    # Validate meal time in ISO 8601 format
-    meal_time = data.get("meal_time")
+    if "meal_time" in data:
+        if not isinstance(data["meal_time"], str):
+            errors["meal_time"] = "meal_time must be a valid ISO 8601 date and time"
+        else:
+            try:
+                meal_time = datetime.fromisoformat(data["meal_time"])
+            except (ValueError, TypeError):
+                errors["meal_time"] = "meal_time must be a valid ISO 8601 date and time"
 
-    if not isinstance(meal_time, str):
-        return jsonify({
-            "error": "Meal time must be a valid ISO 8601 datetime"
-        }), 400
-
-    try:
-        parsed_meal_time = datetime.fromisoformat(meal_time)
-    except ValueError:
-        return jsonify({
-            "error": "Meal time must be a valid ISO 8601 datetime"
-        }), 400
-
-    # Validate optional calories
-    calories = data.get("calories")
-
-    if calories is not None:
-        if type(calories) is not int or calories < 0:
-            return jsonify({
-                "error": "Calories must be a non-negative integer"
-            }), 400
-
-    # Validate optional serving size
-    serving_size = data.get("serving_size")
-
-    if serving_size is not None:
-        if (
-            not isinstance(serving_size, str)
-            or not serving_size.strip()
-            or len(serving_size.strip()) > 100
+    if "calories" in data:
+        calories = data["calories"]
+        if calories is not None and (
+            isinstance(calories, bool) or not isinstance(calories, int) or calories < 0
         ):
-            return jsonify({
-                "error": "Serving size must be a non-empty string of 100 characters or fewer"
-            }), 400
+            errors["calories"] = "calories must be a non-negative integer or null"
 
-        serving_size = serving_size.strip()
+    if "serving_size" in data:
+        if data["serving_size"] is not None and not isinstance(data["serving_size"], str):
+            errors["serving_size"] = "serving_size must be a string or null"
 
-    # Never accept user_id from the request body
-    # Ownership always comes from the verified JWT
-    new_meal = MealLog(
-        user_id=user_id,
-        description=description,
-        meal_time=parsed_meal_time,
-        meal_type=meal_type,
-        calories=calories,
-        serving_size=serving_size
+    if errors:
+        return validation_error(errors)
+
+    meal_log = MealLog(
+        user_id=g.user_id,
+        description=data["description"].strip(),
+        meal_time=meal_time,
+        meal_type=data["meal_type"].strip(),
+        calories=data.get("calories"),
+        serving_size=data.get("serving_size")
     )
 
-    db.session.add(new_meal)
+    db.session.add(meal_log)
     db.session.commit()
 
-    # Return the newly created meal log
     return jsonify({
-        "meal_log": {
-            "id": new_meal.id,
-            "user_id": new_meal.user_id,
-            "description": new_meal.description,
-            "meal_time": new_meal.meal_time.isoformat(),
-            "meal_type": new_meal.meal_type,
-            "calories": new_meal.calories,
-            "serving_size": new_meal.serving_size
-        }
+        "id": meal_log.id,
+        "user_id": meal_log.user_id,
+        "description": meal_log.description,
+        "meal_time": meal_log.meal_time.isoformat(),
+        "meal_type": meal_log.meal_type,
+        "calories": meal_log.calories,
+        "serving_size": meal_log.serving_size
     }), 201
 
 
-# --------------------------------
-# LIST THE CURRENT USER'S MEAL LOGS
-# --------------------------------
+# GET all meal logs belonging to the logged-in user
 @meals_bp.route("/meal-logs", methods=["GET"])
 @require_auth
 def list_meal_logs():
-    # Get user ID from the verified token
-    user_id = g.user_id
-
-    # Retrieve only this user's meals
     meals = (
         MealLog.query
-        .filter_by(user_id=user_id)
+        .filter_by(user_id=g.user_id)
         .order_by(MealLog.meal_time.desc())
         .all()
     )
@@ -161,31 +128,17 @@ def list_meal_logs():
             "serving_size": meal.serving_size
         })
 
-    return jsonify({
-        "meal_logs": meal_logs
-    }), 200
+    return jsonify({"meal_logs": meal_logs}), 200
 
 
-# --------------------------------
-# GET ONE MEAL LOG
-# --------------------------------
+# GET one meal log by ID
 @meals_bp.route("/meal-logs/<int:meal_log_id>", methods=["GET"])
 @require_auth
 def get_meal_log(meal_log_id):
-    # Get authenticated user ID from the verified JWT
-    user_id = g.user_id
+    meal = MealLog.query.filter_by(id=meal_log_id).first()
 
-    # Find the meal only if this user owns it
-    meal = MealLog.query.filter_by(
-        id=meal_log_id,
-        user_id=user_id
-    ).first()
-
-    # Return 404 for both missing meals and other users' meals
-    if meal is None:
-        return jsonify({
-            "error": "Meal log not found"
-        }), 404
+    if meal is None or meal.user_id != g.user_id:
+        return not_found_error()
 
     return jsonify({
         "meal_log": {
@@ -198,3 +151,108 @@ def get_meal_log(meal_log_id):
             "serving_size": meal.serving_size
         }
     }), 200
+
+
+# UPDATE one meal log by ID
+@meals_bp.route("/meal-logs/<int:meal_log_id>", methods=["PATCH"])
+@require_auth
+def update_meal_log(meal_log_id):
+    meal = MealLog.query.filter_by(id=meal_log_id).first()
+
+    if meal is None or meal.user_id != g.user_id:
+        return not_found_error()
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return validation_error({
+            "body": "A valid JSON object is required"
+        })
+
+    errors = {}
+
+    if not data:
+        errors["body"] = "At least one field must be provided"
+
+    allowed_fields = {"description", "meal_time", "meal_type", "calories", "serving_size"}
+
+    for field in data:
+        if field not in allowed_fields:
+            errors[field] = "This field cannot be updated"
+
+    if "description" in data:
+        if not isinstance(data["description"], str) or not data["description"].strip():
+            errors["description"] = "description must be a non-empty string"
+
+    if "meal_time" in data:
+        if not isinstance(data["meal_time"], str):
+            errors["meal_time"] = "meal_time must be a valid ISO 8601 date and time"
+        else:
+            try:
+                datetime.fromisoformat(data["meal_time"])
+            except (ValueError, TypeError):
+                errors["meal_time"] = "meal_time must be a valid ISO 8601 date and time"
+
+    if "meal_type" in data:
+        if not isinstance(data["meal_type"], str) or not data["meal_type"].strip():
+            errors["meal_type"] = "meal_type must be a non-empty string"
+
+    if "calories" in data:
+        calories = data["calories"]
+        if calories is not None and (
+            isinstance(calories, bool) or not isinstance(calories, int) or calories < 0
+        ):
+            errors["calories"] = "calories must be a non-negative integer or null"
+
+    if "serving_size" in data:
+        serving_size = data["serving_size"]
+        if serving_size is not None and not isinstance(serving_size, str):
+            errors["serving_size"] = "serving_size must be a string or null"
+
+    if errors:
+        return validation_error(errors)
+
+    if "description" in data:
+        meal.description = data["description"].strip()
+
+    if "meal_time" in data:
+        meal.meal_time = datetime.fromisoformat(data["meal_time"])
+
+    if "meal_type" in data:
+        meal.meal_type = data["meal_type"].strip()
+
+    if "calories" in data:
+        meal.calories = data["calories"]
+
+    if "serving_size" in data:
+        meal.serving_size = data["serving_size"]
+
+    db.session.commit()
+
+    return jsonify({
+        "meal_log": {
+            "id": meal.id,
+            "user_id": meal.user_id,
+            "description": meal.description,
+            "meal_time": meal.meal_time.isoformat(),
+            "meal_type": meal.meal_type,
+            "calories": meal.calories,
+            "serving_size": meal.serving_size
+        }
+    }), 200
+
+
+# DELETE one meal log by ID
+@meals_bp.route("/meal-logs/<int:meal_log_id>", methods=["DELETE"])
+@require_auth
+def delete_meal_log(meal_log_id):
+    meal = MealLog.query.filter_by(id=meal_log_id).first()
+
+    if meal is None or meal.user_id != g.user_id:
+        return not_found_error()
+
+    db.session.delete(meal)
+    db.session.commit()
+
+    return "", 204
+

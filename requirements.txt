@@ -17,3 +17,5 @@ SQLAlchemy==2.0.57
 typing_extensions==4.16.0
 Werkzeug==3.1.9
 zipp==3.23.1
+gunicorn==27.0.1
+psycopg[binary]

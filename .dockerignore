@@ -1,0 +1,7 @@
+venv315/
+.git/
+.env
+instance/
+__pycache__/
+*.pyc
+*.db

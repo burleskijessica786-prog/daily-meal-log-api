@@ -51,11 +51,18 @@ The API includes user registration, login, JWT authentication, profile managemen
 
    Never commit your real `.env` file.
 
-6. Run the application:
+6. Initialize the database by applying migrations:
+
+   ```bash
+   python -m flask --app wsgi:app db upgrade
+   ```
+
+7. Run the application:
 
    ```bash
    python -m flask --app wsgi:app run --port 5000
    ```
+
 
 ## API Endpoints
 
